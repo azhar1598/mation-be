@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# build
+dist/
+
+# env
+.env
+.env.*
+!.env.example
+
+# data / secrets (runtime)
+data/clip-template.json
+data/youtube-cookies.txt
+**/*cookies*.txt
+
+# logs
+*.log
+
+# OS & editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+coverage/
