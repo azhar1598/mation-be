@@ -22,4 +22,6 @@ create table if not exists nor_hedayah_posts (
 create index if not exists nor_hedayah_posts_posted_at_idx
   on nor_hedayah_posts (posted_at desc);
 
-alter table nor_hedayah_posts enable row level security;
+alter table public.nor_hedayah_posts enable row level security;
+revoke all on table public.nor_hedayah_posts from public, anon, authenticated;
+grant select, insert, update, delete on table public.nor_hedayah_posts to service_role;

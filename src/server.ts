@@ -8,6 +8,7 @@ import episodesRouter from "./routes/episodes.js";
 import oauthRouter from "./routes/oauth.js";
 import norQuranInstagramPublish from "./routes/norQuranInstagramPublish.js";
 import { clipExportStatus } from "./lib/momentClip.js";
+import { startNorQuranAutoScheduler } from "./lib/norQuranAutoPublisher.js";
 import { startSocialScheduler } from "./lib/socialScheduler.js";
 
 const app = express();
@@ -45,5 +46,6 @@ app.use("/api/oauth", oauthRouter);
 
 app.listen(env.port, () => {
   startSocialScheduler();
+  startNorQuranAutoScheduler();
   console.log(`Admin Hub backend listening on http://localhost:${env.port}`);
 });

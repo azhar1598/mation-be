@@ -60,10 +60,10 @@ export async function suggestNorHedayahAyah(options: {
 
   const topic = options.topicHint?.trim()
     ? `Theme hint for today: ${options.topicHint.trim()}`
-    : "Pick an ayah suitable for daily encouragement on Instagram/Threads.";
+    : "Pick an ayah suitable for daily encouragement on Instagram.";
 
   const model = env.geminiModel || "gemini-3.8-flash";
-  const prompt = `You help run "Nor.Quran.313", a Quran-focused Instagram and Threads page.
+  const prompt = `You help run "Nor.Quran.313", a Quran-focused Instagram page.
 
 ${topic}
 

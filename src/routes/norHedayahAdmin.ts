@@ -13,6 +13,11 @@ import {
   norQuranMetaRedirect,
 } from "../lib/norQuranMetaConnection.js";
 import {
+  getNorQuranAutomationStatus,
+  runNorQuranAutoPublish,
+  updateNorQuranAutomationConfig,
+} from "../lib/norQuranAutoPublisher.js";
+import {
   createNorHedayahPost,
   deleteNorHedayahPost,
   listNorHedayahPosts,
@@ -187,6 +192,39 @@ router.post("/suggest-ayah", async (req, res) => {
     referenceKey: key,
     usedCount: usedReferenceKeys.length,
   });
+});
+
+const automationUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  times: z.array(z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/)).min(1).max(12).optional(),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+});
+
+router.get("/automation", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  return res.json(getNorQuranAutomationStatus());
+});
+
+router.put("/automation", (req, res) => {
+  const parsed = automationUpdateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({ message: "Invalid automation schedule." });
+  }
+  return res.json(updateNorQuranAutomationConfig(parsed.data));
+});
+
+router.post("/automation/run", async (_req, res) => {
+  try {
+    const record = await runNorQuranAutoPublish("manual");
+    const statusCode = record.status === "published" ? 200 : 502;
+    return res.status(statusCode).json({
+      record,
+      status: getNorQuranAutomationStatus(),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not run automation.";
+    return res.status(409).json({ message });
+  }
 });
 
 export default router;

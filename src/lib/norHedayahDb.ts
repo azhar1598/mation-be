@@ -148,7 +148,7 @@ export async function createNorHedayahPost(
       translation_text: input.translationText.trim(),
       reflection_line: (input.reflectionLine ?? "").trim(),
       posted_at: input.postedAt ?? new Date().toISOString(),
-      platforms: input.platforms ?? ["instagram", "threads"],
+      platforms: input.platforms ?? ["instagram"],
       status: input.status ?? "posted",
       notes: (input.notes ?? "").trim(),
     })

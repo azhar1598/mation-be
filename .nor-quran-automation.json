@@ -1,0 +1,54 @@
+{
+  "config": {
+    "enabled": false,
+    "times": [
+      "09:00",
+      "12:00",
+      "17:00",
+      "21:00"
+    ],
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "format": "reel",
+    "audioId": "632269391951772",
+    "audioLabel": "The Pearly Gates · Brent Bourgeois"
+  },
+  "completedSlots": [],
+  "history": [
+    {
+      "id": "1796792957222",
+      "startedAt": "2026-12-09T05:07:51.798Z",
+      "finishedAt": "2026-12-09T05:09:17.222Z",
+      "trigger": "manual",
+      "status": "published",
+      "reference": "Al-Baqarah 2:152",
+      "mediaId": "17959204437039155",
+      "message": "Published Al-Baqarah 2:152 as Reel with The Pearly Gates · Brent Bourgeois."
+    },
+    {
+      "id": "1796792595169",
+      "startedAt": "2026-12-09T05:02:57.007Z",
+      "finishedAt": "2026-12-09T05:03:15.169Z",
+      "trigger": "manual",
+      "status": "failed",
+      "reference": "Ar-Ra'd 13:28",
+      "message": "Verify the token for this Instagram account in Connections first."
+    },
+    {
+      "id": "1796792265219",
+      "startedAt": "2026-12-09T04:57:24.361Z",
+      "finishedAt": "2026-12-09T04:57:45.219Z",
+      "trigger": "manual",
+      "status": "failed",
+      "reference": "Ar-Ra'd 13:28",
+      "message": "Verify the token for this Instagram account in Connections first."
+    }
+  ]
+}
