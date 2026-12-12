@@ -15,6 +15,7 @@ import {
 import {
   getNorQuranAutomationStatus,
   runNorQuranAutoPublish,
+  tickNorQuranAutomation,
   updateNorQuranAutomationConfig,
 } from "../lib/norQuranAutoPublisher.js";
 import {
@@ -200,17 +201,23 @@ const automationUpdateSchema = z.object({
   days: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
 });
 
-router.get("/automation", (_req, res) => {
+router.get("/automation", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  return res.json(getNorQuranAutomationStatus());
+  return res.json(await getNorQuranAutomationStatus());
 });
 
-router.put("/automation", (req, res) => {
+router.put("/automation", async (req, res) => {
   const parsed = automationUpdateSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid automation schedule." });
   }
-  return res.json(updateNorQuranAutomationConfig(parsed.data));
+  try {
+    return res.json(await updateNorQuranAutomationConfig(parsed.data));
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Could not update automation.";
+    return res.status(503).json({ message });
+  }
 });
 
 router.post("/automation/run", async (_req, res) => {
@@ -219,11 +226,28 @@ router.post("/automation/run", async (_req, res) => {
     const statusCode = record.status === "published" ? 200 : 502;
     return res.status(statusCode).json({
       record,
-      status: getNorQuranAutomationStatus(),
+      status: await getNorQuranAutomationStatus(),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not run automation.";
     return res.status(409).json({ message });
+  }
+});
+
+/** Called by Vercel Cron every minute — no browser session required. */
+router.post("/automation/tick", async (req, res) => {
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  const auth = String(req.headers.authorization || "");
+  const isVercelCron = Boolean(req.headers["x-vercel-cron"]);
+  if (cronSecret && auth !== `Bearer ${cronSecret}` && !isVercelCron) {
+    return res.status(401).json({ message: "Unauthorized cron request." });
+  }
+  try {
+    const result = await tickNorQuranAutomation();
+    return res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Tick failed.";
+    return res.status(500).json({ message });
   }
 });
 

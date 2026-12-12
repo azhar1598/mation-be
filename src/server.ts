@@ -7,7 +7,10 @@ import adminRouter from "./routes/admin.js";
 import episodesRouter from "./routes/episodes.js";
 import oauthRouter from "./routes/oauth.js";
 import norQuranInstagramPublish from "./routes/norQuranInstagramPublish.js";
-import { startNorQuranAutoScheduler } from "./lib/norQuranAutoPublisher.js";
+import {
+  startNorQuranAutoScheduler,
+  tickNorQuranAutomation,
+} from "./lib/norQuranAutoPublisher.js";
 import { startSocialScheduler } from "./lib/socialScheduler.js";
 
 const app = express();
@@ -37,6 +40,22 @@ app.get("/health", (_req, res) => {
     gemini: Boolean(env.geminiApiKey),
     supabase: Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),
   });
+});
+
+/** Vercel Cron — must stay outside requireAdmin. */
+app.post("/api/cron/nor-quran-automation", async (req, res) => {
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  const auth = String(req.headers.authorization || "");
+  const isVercelCron = Boolean(req.headers["x-vercel-cron"]);
+  if (cronSecret && auth !== `Bearer ${cronSecret}` && !isVercelCron) {
+    return res.status(401).json({ message: "Unauthorized cron request." });
+  }
+  try {
+    return res.json(await tickNorQuranAutomation());
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Tick failed.";
+    return res.status(500).json({ message });
+  }
 });
 
 app.use("/api/episodes", episodesRouter);

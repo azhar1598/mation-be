@@ -1,5 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { suggestNorHedayahAyah } from "./norHedayahAyahAi.js";
 import {
@@ -16,7 +15,6 @@ import {
 const DEFAULT_REEL_AUDIO_ID = "632269391951772";
 const DEFAULT_REEL_TRACK_LABEL = "The Pearly Gates · Brent Bourgeois";
 const DEFAULT_TIMES = ["07:00", "12:00", "17:00", "21:00"];
-const STATE_FILE = path.resolve(process.cwd(), ".nor-quran-automation.json");
 const MAX_HISTORY = 25;
 
 export type NorQuranAutoRunRecord = {
@@ -46,8 +44,27 @@ type PersistedState = {
   history: NorQuranAutoRunRecord[];
 };
 
+type AutomationRow = {
+  enabled: boolean;
+  times: string[] | null;
+  days: number[] | null;
+  audio_id: string | null;
+  audio_label: string | null;
+  completed_slots: string[] | null;
+  history: unknown;
+};
+
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+function database(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL || "";
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!url || !key) return null;
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 function defaultState(): PersistedState {
   return {
@@ -64,68 +81,216 @@ function defaultState(): PersistedState {
   };
 }
 
-function loadState(): PersistedState {
-  if (!existsSync(STATE_FILE)) return defaultState();
+function normalizeState(raw: Partial<{
+  config: Partial<NorQuranAutomationConfig>;
+  completedSlots: string[];
+  history: NorQuranAutoRunRecord[];
+}> | null | undefined): PersistedState {
+  const base = defaultState();
+  const times = Array.isArray(raw?.config?.times)
+    ? raw.config.times.filter((t): t is string => typeof t === "string" && TIME_RE.test(t))
+    : base.config.times;
+  const days = Array.isArray(raw?.config?.days)
+    ? Array.from(
+        new Set(
+          raw.config.days.filter(
+            (d): d is number => Number.isInteger(d) && d >= 0 && d <= 6,
+          ),
+        ),
+      ).sort()
+    : base.config.days;
+  return {
+    config: {
+      enabled:
+        typeof raw?.config?.enabled === "boolean"
+          ? raw.config.enabled
+          : base.config.enabled,
+      times: times.length > 0 ? Array.from(new Set(times)).sort() : base.config.times,
+      days: days.length > 0 ? days : base.config.days,
+      format: "reel",
+      audioId: raw?.config?.audioId || base.config.audioId,
+      audioLabel: raw?.config?.audioLabel || base.config.audioLabel,
+    },
+    completedSlots: Array.isArray(raw?.completedSlots)
+      ? raw.completedSlots.slice(-60)
+      : [],
+    history: Array.isArray(raw?.history) ? raw.history.slice(0, MAX_HISTORY) : [],
+  };
+}
+
+function rowToState(row: AutomationRow): PersistedState {
+  return normalizeState({
+    config: {
+      enabled: row.enabled,
+      times: row.times ?? undefined,
+      days: row.days ?? undefined,
+      audioId: row.audio_id ?? undefined,
+      audioLabel: row.audio_label ?? undefined,
+    },
+    completedSlots: row.completed_slots ?? [],
+    history: Array.isArray(row.history)
+      ? (row.history as NorQuranAutoRunRecord[])
+      : [],
+  });
+}
+
+async function loadState(): Promise<PersistedState> {
+  const db = database();
+  if (!db) return defaultState();
   try {
-    const raw = JSON.parse(readFileSync(STATE_FILE, "utf8")) as Partial<PersistedState>;
-    const base = defaultState();
-    const times = Array.isArray(raw.config?.times)
-      ? raw.config.times.filter((t): t is string => typeof t === "string" && TIME_RE.test(t))
-      : base.config.times;
-    const days = Array.isArray(raw.config?.days)
-      ? Array.from(new Set(raw.config.days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))).sort()
-      : base.config.days;
-    return {
-      config: {
-        enabled: typeof raw.config?.enabled === "boolean" ? raw.config.enabled : base.config.enabled,
-        times: times.length > 0 ? Array.from(new Set(times)).sort() : base.config.times,
-        days: days.length > 0 ? days : base.config.days,
-        format: "reel",
-        audioId: raw.config?.audioId || base.config.audioId,
-        audioLabel: raw.config?.audioLabel || base.config.audioLabel,
-      },
-      completedSlots: Array.isArray(raw.completedSlots)
-        ? raw.completedSlots.slice(-60)
-        : [],
-      history: Array.isArray(raw.history) ? raw.history.slice(0, MAX_HISTORY) : [],
-    };
+    const { data, error } = await db
+      .from("nor_quran_automation")
+      .select(
+        "enabled, times, days, audio_id, audio_label, completed_slots, history",
+      )
+      .eq("id", "default")
+      .maybeSingle();
+    if (error || !data) return defaultState();
+    return rowToState(data as AutomationRow);
   } catch {
     return defaultState();
   }
 }
 
-function saveState(state: PersistedState): void {
-  try {
-    writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), "utf8");
-  } catch (err) {
-    console.error("[nor-quran-auto] Could not persist state:", err);
+async function saveState(state: PersistedState): Promise<void> {
+  const db = database();
+  if (!db) {
+    throw new Error(
+      "Automation storage is not configured (Supabase). Pause/Resume cannot persist.",
+    );
+  }
+  const { error } = await db.from("nor_quran_automation").upsert({
+    id: "default",
+    enabled: state.config.enabled,
+    times: state.config.times,
+    days: state.config.days,
+    audio_id: state.config.audioId,
+    audio_label: state.config.audioLabel,
+    completed_slots: state.completedSlots.slice(-60),
+    history: state.history.slice(0, MAX_HISTORY),
+    updated_at: new Date().toISOString(),
+  });
+  if (error) {
+    throw new Error(
+      `Could not save automation settings: ${error.message}. Run sql/nor_quran_automation.sql in Supabase.`,
+    );
   }
 }
 
+/** All schedule times / days are interpreted in India Standard Time. */
+const SCHEDULE_TZ = "Asia/Kolkata";
+
+function statusFromState(state: PersistedState) {
+  return {
+    config: state.config,
+    running,
+    timezone: "IST (Asia/Kolkata)",
+    nextRunAt: computeNextRunIso(state.config),
+    history: state.history,
+  };
+}
+
+function partsInIst(d: Date): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  weekday: number;
+} {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: SCHEDULE_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    weekday: "short",
+  });
+  const map = Object.fromEntries(
+    fmt.formatToParts(d).map((p) => [p.type, p.value]),
+  );
+  const weekdayMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    weekday: weekdayMap[map.weekday] ?? 0,
+  };
+}
+
 function localDateKey(d: Date): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  const p = partsInIst(d);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
 function localTimeKey(d: Date): string {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const p = partsInIst(d);
+  return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
 }
 
-function computeNextRunIso(config: NorQuranAutomationConfig, now = new Date()): string | null {
-  if (!config.enabled || config.times.length === 0 || config.days.length === 0) return null;
+/** Convert an IST calendar date + HH:mm into a UTC ISO instant. */
+function istWallTimeToUtcIso(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+): string {
+  // IST is always UTC+05:30 (no DST).
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute) - (5 * 60 + 30) * 60_000;
+  return new Date(utcMs).toISOString();
+}
+
+function addCalendarDaysIst(
+  year: number,
+  month: number,
+  day: number,
+  offset: number,
+): { year: number; month: number; day: number; weekday: number } {
+  // Civil-date arithmetic (IST has no DST; weekday of a calendar date is universal).
+  const base = new Date(Date.UTC(year, month - 1, day + offset));
+  return {
+    year: base.getUTCFullYear(),
+    month: base.getUTCMonth() + 1,
+    day: base.getUTCDate(),
+    weekday: base.getUTCDay(),
+  };
+}
+
+function computeNextRunIso(
+  config: NorQuranAutomationConfig,
+  now = new Date(),
+): string | null {
+  if (!config.enabled || config.times.length === 0 || config.days.length === 0) {
+    return null;
+  }
   const sorted = [...config.times].sort();
+  const nowParts = partsInIst(now);
   const nowHm = localTimeKey(now);
   for (let offset = 0; offset <= 7; offset++) {
-    const candidate = new Date(now);
-    candidate.setDate(candidate.getDate() + offset);
-    if (!config.days.includes(candidate.getDay())) continue;
+    const day = addCalendarDaysIst(
+      nowParts.year,
+      nowParts.month,
+      nowParts.day,
+      offset,
+    );
+    if (!config.days.includes(day.weekday)) continue;
     for (const t of sorted) {
       if (offset === 0 && t <= nowHm) continue;
       const [h, m] = t.split(":").map(Number);
-      candidate.setHours(h, m, 0, 0);
-      return candidate.toISOString();
+      return istWallTimeToUtcIso(day.year, day.month, day.day, h, m);
     }
   }
   return null;
@@ -138,23 +303,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function getNorQuranAutomationStatus() {
-  const state = loadState();
-  return {
-    config: state.config,
-    running,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    nextRunAt: computeNextRunIso(state.config),
-    history: state.history,
-  };
+export async function getNorQuranAutomationStatus() {
+  return statusFromState(await loadState());
 }
 
-export function updateNorQuranAutomationConfig(patch: {
+export async function updateNorQuranAutomationConfig(patch: {
   enabled?: boolean;
   times?: string[];
   days?: number[];
 }) {
-  const state = loadState();
+  const state = await loadState();
   if (typeof patch.enabled === "boolean") {
     state.config.enabled = patch.enabled;
   }
@@ -174,8 +332,9 @@ export function updateNorQuranAutomationConfig(patch: {
       state.config.days = validDays;
     }
   }
-  saveState(state);
-  return getNorQuranAutomationStatus();
+  await saveState(state);
+  // Return the in-memory state we just saved — never reload before the write is confirmed.
+  return statusFromState(state);
 }
 
 export async function runNorQuranAutoPublish(
@@ -187,11 +346,10 @@ export async function runNorQuranAutoPublish(
   }
   running = true;
   const startedAt = new Date().toISOString();
-  const state = loadState();
+  const state = await loadState();
   let reference = "";
 
   try {
-    // 1. Suggest a unique ayah not yet in nor_hedayah_posts
     const usedReferenceKeys = await listNorHedayahUsedReferenceKeys();
     const suggested = await suggestNorHedayahAyah({ usedReferenceKeys });
     if (!suggested.ayah) {
@@ -200,23 +358,22 @@ export async function runNorQuranAutoPublish(
     const ayah = suggested.ayah;
     reference = ayah.reference;
 
-    // 2. Generate caption, hashtags & alt text
     const copy = await generateNorHedayahPostCopy({
       arabicText: ayah.arabicText,
       translationText: ayah.translationText,
       reference: ayah.reference,
     });
-    const hashtags = copy.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ");
+    const hashtags = copy.hashtags
+      .map((h) => (h.startsWith("#") ? h : `#${h}`))
+      .join(" ");
     const fullCaption = [copy.caption, hashtags].filter(Boolean).join("\n\n").trim();
 
-    // 3. Render 1080x1920 verse card JPEG via headless Chrome
     const jpeg = await renderNorQuranCardJpeg({
       arabicText: ayah.arabicText,
       translationText: ayah.translationText,
       reference: ayah.reference,
     });
 
-    // 4. Stage Reel (FFmpeg + Supabase Storage + Instagram Graph API) with default music
     const ticket = await prepareInstagramMedia({
       image: jpeg,
       format: "reel",
@@ -225,7 +382,6 @@ export async function runNorQuranAutoPublish(
       audioId: state.config.audioId,
     });
 
-    // 5. Poll until Instagram finishes processing and publishes the Reel
     let mediaId: string | undefined;
     let warning = "";
     for (let attempt = 0; attempt < 16; attempt++) {
@@ -242,7 +398,6 @@ export async function runNorQuranAutoPublish(
       throw new Error("Instagram did not finish processing the Reel in time.");
     }
 
-    // 6. Log to nor_hedayah_posts
     await createNorHedayahPost({
       surahNumber: ayah.surahNumber,
       ayahNumber: ayah.ayahNumber,
@@ -267,16 +422,17 @@ export async function runNorQuranAutoPublish(
         ? `Published ${reference} (${warning})`
         : `Published ${reference} as Reel with ${state.config.audioLabel}.`,
     };
-    const latest = loadState();
+    const latest = await loadState();
     if (slotKey && !latest.completedSlots.includes(slotKey)) {
       latest.completedSlots = [...latest.completedSlots, slotKey].slice(-60);
     }
     latest.history = [record, ...latest.history].slice(0, MAX_HISTORY);
-    saveState(latest);
+    await saveState(latest);
     console.log(`[nor-quran-auto] ${record.message}`);
     return record;
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Automated publish failed.";
+    const message =
+      err instanceof Error ? err.message : "Automated publish failed.";
     const record: NorQuranAutoRunRecord = {
       id: `${Date.now()}`,
       startedAt,
@@ -287,43 +443,59 @@ export async function runNorQuranAutoPublish(
       reference: reference || undefined,
       message,
     };
-    const latest = loadState();
-    latest.history = [record, ...latest.history].slice(0, MAX_HISTORY);
-    saveState(latest);
-    console.error(`[nor-quran-auto] Failed (${reference || "no ayah"}):`, message);
+    try {
+      const latest = await loadState();
+      latest.history = [record, ...latest.history].slice(0, MAX_HISTORY);
+      await saveState(latest);
+    } catch {
+      // History persistence is best-effort on failure paths.
+    }
+    console.error(
+      `[nor-quran-auto] Failed (${reference || "no ayah"}):`,
+      message,
+    );
     return record;
   } finally {
     running = false;
   }
 }
 
-async function tick(): Promise<void> {
-  if (running) return;
-  const state = loadState();
-  if (!state.config.enabled) return;
+/** Cron-safe tick — call from Vercel Cron or local setInterval. */
+export async function tickNorQuranAutomation(): Promise<{
+  ran: boolean;
+  slotKey?: string;
+  record?: NorQuranAutoRunRecord;
+}> {
+  if (running) return { ran: false };
+  const state = await loadState();
+  if (!state.config.enabled) return { ran: false };
 
   const now = new Date();
-  if (!state.config.days.includes(now.getDay())) return;
+  if (!state.config.days.includes(partsInIst(now).weekday)) return { ran: false };
   const today = localDateKey(now);
   const currentHm = localTimeKey(now);
   const slotKey = `${today} ${currentHm}`;
 
-  if (state.config.times.includes(currentHm) && !state.completedSlots.includes(slotKey)) {
-    // Mark slot immediately so a second tick in the same minute never double-fires
-    state.completedSlots = [...state.completedSlots, slotKey].slice(-60);
-    saveState(state);
-    await runNorQuranAutoPublish("scheduled", slotKey);
+  if (
+    !state.config.times.includes(currentHm) ||
+    state.completedSlots.includes(slotKey)
+  ) {
+    return { ran: false };
   }
+
+  state.completedSlots = [...state.completedSlots, slotKey].slice(-60);
+  await saveState(state);
+  const record = await runNorQuranAutoPublish("scheduled", slotKey);
+  return { ran: true, slotKey, record };
 }
 
 export function startNorQuranAutoScheduler(): void {
   if (schedulerStarted) return;
   schedulerStarted = true;
-  const state = loadState();
   console.log(
-    `[nor-quran-auto] Scheduler active (enabled=${state.config.enabled}, times=${state.config.times.join(", ")})`,
+    "[nor-quran-auto] Interval scheduler started (times in IST / Asia/Kolkata).",
   );
   setInterval(() => {
-    void tick();
+    void tickNorQuranAutomation();
   }, 30_000);
 }
