@@ -5,11 +5,15 @@ import { env } from "../config/env.js";
 
 const CHROME_CANDIDATES = [
   process.env.NOR_QURAN_CHROME_PATH?.trim() || "",
+  process.env.CHROME_PATH?.trim() || "",
+  process.env.PUPPETEER_EXECUTABLE_PATH?.trim() || "",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
+  "/usr/lib/chromium/chromium",
 ].filter(Boolean);
 
 function resolveChromePath(): string {
@@ -17,7 +21,7 @@ function resolveChromePath(): string {
     if (existsSync(candidate)) return candidate;
   }
   throw new Error(
-    "Chrome/Chromium not found. Install Chrome or set NOR_QURAN_CHROME_PATH.",
+    "Chrome/Chromium not found. On Railway use the project Dockerfile (installs Chromium), or set NOR_QURAN_CHROME_PATH.",
   );
 }
 
@@ -216,7 +220,13 @@ export async function renderNorQuranCardJpeg(input: {
   const browser = await chromium.launch({
     executablePath,
     headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"],
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--font-render-hinting=none",
+    ],
   });
   try {
     const page = await browser.newPage({
