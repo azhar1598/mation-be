@@ -7,7 +7,6 @@ import adminRouter from "./routes/admin.js";
 import episodesRouter from "./routes/episodes.js";
 import oauthRouter from "./routes/oauth.js";
 import norQuranInstagramPublish from "./routes/norQuranInstagramPublish.js";
-import { clipExportStatus } from "./lib/momentClip.js";
 import { startNorQuranAutoScheduler } from "./lib/norQuranAutoPublisher.js";
 import { startSocialScheduler } from "./lib/socialScheduler.js";
 
@@ -30,13 +29,13 @@ app.use("/api/admin/nor-hedayah/instagram", norQuranInstagramPublish);
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
-app.get("/health", async (_req, res) => {
+app.get("/health", (_req, res) => {
+  // Keep this sync and cheap — Vercel will time out if we scan ffmpeg/yt-dlp/beds here.
   res.json({
     ok: true,
     service: "admin-hub-backend",
     gemini: Boolean(env.geminiApiKey),
     supabase: Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),
-    momentClips: await clipExportStatus(),
   });
 });
 
