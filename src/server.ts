@@ -11,7 +11,7 @@ import { startNorQuranAutoScheduler } from "./lib/norQuranAutoPublisher.js";
 import { startSocialScheduler } from "./lib/socialScheduler.js";
 
 const app = express();
-
+console.log(env.corsOrigins);
 app.use(
   cors({
     origin(origin, callback) {
