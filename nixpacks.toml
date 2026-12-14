@@ -12,7 +12,12 @@ NOR_QURAN_CHROME_PATH = "/usr/bin/chromium"
 PLAYWRIGHT_BROWSERS_PATH = "/ms-playwright"
 
 [phases.install]
-cmds = ["pnpm install --frozen-lockfile", "pnpm exec playwright install chromium"]
+cmds = [
+  "corepack enable",
+  "corepack prepare pnpm@9.15.9 --activate",
+  "pnpm install --frozen-lockfile --prod=false",
+  "pnpm exec playwright install chromium",
+]
 
 [phases.build]
 cmds = ["pnpm run build"]

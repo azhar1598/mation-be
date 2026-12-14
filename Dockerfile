@@ -31,14 +31,18 @@ RUN apt-get update \
 
 ENV NOR_QURAN_CHROME_PATH=/usr/bin/chromium
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-ENV NODE_ENV=production
 
 COPY package.json pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile \
+# Pin pnpm 9.x — pnpm 12 ignores package.json onlyBuiltDependencies (ERR_PNPM_IGNORED_BUILDS).
+# Install with devDependencies so `tsc` is available for the build step.
+RUN corepack enable \
+  && corepack prepare pnpm@9.15.9 --activate \
+  && pnpm install --frozen-lockfile --prod=false \
   && pnpm exec playwright install chromium
 
 COPY . .
 RUN pnpm run build
 
+ENV NODE_ENV=production
 EXPOSE 5056
 CMD ["node", "dist/server.js"]

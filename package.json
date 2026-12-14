@@ -2,6 +2,7 @@
   "name": "admin-hub-backend",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
