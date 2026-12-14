@@ -1,0 +1,21 @@
+# Fallback when Railway builds with Nixpacks instead of Docker
+[phases.setup]
+aptPkgs = [
+  "chromium",
+  "fonts-noto-core",
+  "fonts-freefont-ttf",
+  "ca-certificates",
+]
+
+[variables]
+NOR_QURAN_CHROME_PATH = "/usr/bin/chromium"
+PLAYWRIGHT_BROWSERS_PATH = "/ms-playwright"
+
+[phases.install]
+cmds = ["pnpm install --frozen-lockfile", "pnpm exec playwright install chromium"]
+
+[phases.build]
+cmds = ["pnpm run build"]
+
+[start]
+cmd = "node dist/server.js"

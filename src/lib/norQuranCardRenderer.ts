@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { chromium } from "playwright";
 
 import { env } from "../config/env.js";
 
@@ -16,12 +17,32 @@ const CHROME_CANDIDATES = [
   "/usr/lib/chromium/chromium",
 ].filter(Boolean);
 
-function resolveChromePath(): string {
+function which(bin: string): string | null {
+  try {
+    const out = execFileSync("which", [bin], { encoding: "utf8" }).trim();
+    return out && existsSync(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve a Chrome/Chromium binary for card screenshots. */
+export function resolveChromePath(): string {
   for (const candidate of CHROME_CANDIDATES) {
     if (existsSync(candidate)) return candidate;
   }
+  for (const bin of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
+    const found = which(bin);
+    if (found) return found;
+  }
+  try {
+    const bundled = chromium.executablePath();
+    if (bundled && existsSync(bundled)) return bundled;
+  } catch {
+    // Playwright browsers not installed in this environment.
+  }
   throw new Error(
-    "Chrome/Chromium not found. On Railway use the project Dockerfile (installs Chromium), or set NOR_QURAN_CHROME_PATH.",
+    "Chrome/Chromium not found. Redeploy with Dockerfile/nixpacks (installs Chromium), or set NOR_QURAN_CHROME_PATH.",
   );
 }
 
