@@ -110,7 +110,9 @@ function decodeTicket(ticket: string): Ticket {
 
 async function graph<T>(auth: Credential, path: string, payload?: Record<string, string | boolean>) {
   let response: Response;
-  let data: T & { error?: { code?: number } };
+  let data: T & {
+    error?: { code?: number; error_subcode?: number; message?: string; error_user_msg?: string };
+  };
   try {
     response = await fetch(`https://${auth.host}/v23.0/${path}`, {
       method: payload ? "POST" : "GET",
@@ -128,7 +130,26 @@ async function graph<T>(auth: Credential, path: string, payload?: Record<string,
     throw new InstagramPublishError("Meta did not grant publishing access. Check this account’s token and publishing permissions.", 403);
   }
   if (!response.ok || !data || data.error) {
-    throw new InstagramPublishError("Instagram rejected the request. Check the account, media, or selected track and try again.");
+    const detail = (
+      data?.error?.error_user_msg ||
+      data?.error?.message ||
+      ""
+    ).replace(/\s+/g, " ").trim().slice(0, 240);
+    console.error("[nor-quran-ig]", path, data?.error ?? { status: response.status });
+    // Meta code 1 on /media is almost always account/token setup, not the file itself.
+    if (data?.error?.code === 1 && path.includes("/media")) {
+      throw new InstagramPublishError(
+        "Instagram could not create a media container (Meta error code 1). " +
+          "Reconnect with a Facebook Page token that has pages_show_list, pages_read_engagement, " +
+          "and instagram_content_publish, and ensure @nor.quran.313 is linked to that Page.",
+        409,
+      );
+    }
+    throw new InstagramPublishError(
+      detail
+        ? `Instagram rejected the request: ${detail}`
+        : "Instagram rejected the request. Check the account, media, or selected track and try again.",
+    );
   }
   return data;
 }
