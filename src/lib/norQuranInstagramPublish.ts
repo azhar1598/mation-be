@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { createClient } from "@supabase/supabase-js";
+import { createServiceSupabase } from "./supabaseClient.js";
 
 import { env } from "../config/env.js";
 import { checkNorQuranInstagramToken, type MetaHost } from "./norQuranInstagramToken.js";
@@ -61,9 +61,7 @@ function storage() {
   if (!url || !env.supabaseServiceRoleKey) {
     throw new InstagramPublishError("Configure Supabase Storage on the backend to publish from Studio.", 503);
   }
-  return createClient(url, env.supabaseServiceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  }).storage;
+  return createServiceSupabase(url, env.supabaseServiceRoleKey).storage;
 }
 
 async function stagingBucket(reel: boolean) {

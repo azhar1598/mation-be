@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createServiceSupabase } from "./supabaseClient.js";
 
 import { env } from "../config/env.js";
 import {
@@ -66,9 +66,9 @@ export function createNorQuranMetaDialog(redirect: URL, state: string) {
 function connectionsTable() {
   const url = process.env.PODVERDICT_SUPABASE_URL || env.supabaseUrl;
   if (!url || !env.supabaseServiceRoleKey) throw new Error("Database not configured.");
-  return createClient(url, env.supabaseServiceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  }).from("nor_quran_meta_connection");
+  return createServiceSupabase(url, env.supabaseServiceRoleKey).from(
+    "nor_quran_meta_connection",
+  );
 }
 
 export async function getNorQuranMetaConnection() {

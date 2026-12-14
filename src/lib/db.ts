@@ -1,6 +1,7 @@
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { createServiceSupabase } from "./supabaseClient.js";
 import {
   episodeAnalysisSchema,
   SAMPLE_EPISODES,
@@ -32,9 +33,7 @@ function podVerdictDatabase(): SupabaseClient | null {
     "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   if (!url || !serviceKey) return null;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return createServiceSupabase(url, serviceKey);
 }
 
 function rowToEpisode(row: EpisodeRow): EpisodeRecord | null {
